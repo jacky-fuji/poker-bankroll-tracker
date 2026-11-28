@@ -414,6 +414,15 @@ svg.chart .dd-line{stroke:var(--neg); fill:none; stroke-width:1.6; stroke-dashar
   </div>
 </nav>
 
+<!-- large delta confirmation dialog -->
+<dialog id="dlg-confirm-delta">
+  <div class="dlg-body" id="dlg-confirm-body"></div>
+  <div class="dlg-foot">
+    <button class="btn ghost" id="confirm-delta-cancel" type="button">キャンセル</button>
+    <button class="btn danger" id="confirm-delta-ok" type="button">この金額で記録する</button>
+  </div>
+</dialog>
+
 <!-- session detail / edit dialog -->
 <dialog id="dlg-session">
   <div class="dlg-body" id="dlg-session-body"></div>
@@ -930,6 +939,8 @@ $('dayfilter-clear').addEventListener('click', function(){ dayFilter = null; ren
 /* ================= live session ================= */
 var startSel = { loc: null, stakes: '1/3', buyin: 300};
 var quickAmt = 100, quickTag = '';
+var quickTyping = false; /* false = 表示中の金額はチップ選択／リセット直後の確定値。次の数字キーで置き換える */
+var pendingDelta = null;
 var liveMemoVal = '';
 
 function lastSessionSettings(){
@@ -1020,15 +1031,27 @@ QUICK_TAGS.map(function(t){ return '<button type="button" class="chip tagchip" d
 '<input type="number" id="lv-cashout" inputmode="numeric" />' +
 '<button class="btn primary big mt" id="lv-end">■ 終了して確定する</button>' +
 '</div>';
-bindChipGroup('qk-amt', function(v){ quickAmt = parseInt(v, 10); syncQuickDisplay();});
+bindChipGroup('qk-amt', function(v){ quickAmt = parseInt(v, 10); quickTyping = false; syncQuickDisplay();});
 Array.prototype.forEach.call($('qk-pad').querySelectorAll('button'), function(b){
 b.addEventListener('click', function(){
 var k = b.getAttribute('data-k');
+if(k === 'C'){
+quickAmt = 0;
+quickTyping = false;
+} else if(k === '⌫'){
 var cur = String(quickAmt || '');
-if(k === 'C') cur = '';
-else if(k === '⌫') cur = cur.slice(0, -1);
-else cur = (cur === '0'? k: cur + k);
+cur = cur.slice(0, -1);
 quickAmt = parseInt(cur || '0', 10) || 0;
+quickTyping = quickAmt > 0;
+} else if(!quickTyping){
+/* チップ選択直後・記録直後・初期表示では連結せず置き換える */
+quickAmt = parseInt(k, 10) || 0;
+quickTyping = true;
+} else {
+var cur2 = String(quickAmt || '');
+cur2 = (cur2 === '0'? k: cur2 + k);
+if(cur2.length <= 9) quickAmt = parseInt(cur2, 10) || 0;
+}
 syncQuickDisplay();
 Array.prototype.forEach.call($('qk-amt').querySelectorAll('.chip'), function(c){ c.setAttribute('aria-pressed', 'false');});
 });
@@ -1095,11 +1118,40 @@ Array.prototype.forEach.call(document.querySelectorAll('#qk-tags.chip'), functio
 updateLive();
 toast(msg);
 }
-function recordDelta(amount){
-if(!amount){ toast('金額を選んでください'); return;}
+function resetQuickAmount(){
+quickAmt = 0;
+quickTyping = false;
+syncQuickDisplay();
+Array.prototype.forEach.call(document.querySelectorAll('#qk-amt .chip'), function(c){ c.setAttribute('aria-pressed', 'false');});
+}
+function doRecordDelta(amount){
 pushEvent({ type: 'delta', amount: amount, note: currentNote()});
 afterEvent((amount > 0? '＋': '−') + fmt(Math.abs(amount)) + ' を記録');
+resetQuickAmount();
 }
+function recordDelta(amount){
+if(!amount){ toast('金額を選んでください'); return;}
+var a = state.active; if(!a) return;
+var inv = invested(a);
+var limit = inv + 5000;
+if(Math.abs(amount) > limit){
+pendingDelta = amount;
+$('dlg-confirm-body').innerHTML =
+'<h3>金額が大きすぎませんか？</h3>' +
+'<p class="mt">記録しようとしている増減は <b class="num ' + cls(amount) + '">' + fmtSigned(amount) + '</b> です。</p>' +
+'<p class="small mt">このセッションの投資合計 ' + fmt(inv) + ' ＋ $5,000 ＝ ' + fmt(limit) + ' を超えています。テンキーの誤入力ではないか確認してください。</p>';
+$('dlg-confirm-delta').showModal();
+return;
+}
+doRecordDelta(amount);
+}
+$('confirm-delta-cancel').addEventListener('click', function(){ pendingDelta = null; $('dlg-confirm-delta').close(); });
+$('confirm-delta-ok').addEventListener('click', function(){
+var amt = pendingDelta;
+pendingDelta = null;
+$('dlg-confirm-delta').close();
+if(amt) doRecordDelta(amt);
+});
 function updateLive(){
 var a = state.active; if(!a) return;
 var est = estStack(a), inv = invested(a);
@@ -1150,6 +1202,7 @@ save(); updateLive(); toast('記録を削除しました');
 }
 }
 function startSession(loc, stakes, buyin){
+quickAmt = 100; quickTyping = false; quickTag = ''; liveMemoVal = '';
 state.active = { id: uid(), location: loc, stakes: stakes, start: Date.now(), end: null, cashout: null,
 events: [{ id: uid(), t: Date.now(), type: 'buyin', amount: buyin, note: ''}]};
 save();
