@@ -1,0 +1,26 @@
+{
+  "background_color": "#0d1512",
+  "description": "キャッシュゲームのセッション収支を記録し、累積グラフや集計で振り返るバンクロール管理アプリ",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "lang": "ja",
+  "name": "Poker Bankroll Tracker",
+  "orientation": "portrait",
+  "scope": "./",
+  "short_name": "Bankroll",
+  "start_url": "./index.html",
+  "theme_color": "#0b5c40"
+}
